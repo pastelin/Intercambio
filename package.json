@@ -1,1 +1,16 @@
-{"name":"ruleta-intercambio","version":"1.0.0","private":true,"type":"module","engines":{"node":">=22"},"scripts":{"test":"node --test tests/*.test.mjs","demo":"node demo.mjs"},"dependencies":{"@netlify/database":"2.0.4"}}
+{
+  "name": "ruleta-intercambio",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "demo": "node demo.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "11.1.12"
+  }
+}

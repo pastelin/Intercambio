@@ -1,21 +1,23 @@
 # La ruleta del intercambio
 
-Proyecto web en español, adaptable a celular y computadora. Incluye frontend HTML/CSS/JavaScript, una Netlify Function, PostgreSQL mediante Netlify Database y pruebas de lógica. No requiere React ni un servicio externo de base de datos.
+Proyecto web en español, adaptable a celular y computadora. Incluye frontend HTML/CSS/JavaScript, una Netlify Function, almacenamiento persistente mediante Netlify Blobs y pruebas de lógica. No requiere React ni un servicio externo de base de datos.
 
-## Publicar en Netlify (recomendado: GitHub)
+## Actualizar el proyecto existente (versión 2)
 
-1. Descomprime el ZIP. Sube **todo el contenido** de la carpeta `ruleta-intercambio` a un repositorio de GitHub (incluye `netlify.toml`, `package.json`, `lib/`, `public/` y `netlify/`). No subas solamente `public/`.
-2. En Netlify, selecciona **Add new project > Import an existing project** y conecta el repositorio.
-3. Deja que Netlify lea `netlify.toml`: directorio de publicación `public`, funciones `netlify/functions`, Node 22; no es necesario un comando de compilación.
-4. Pulsa Deploy. La dependencia `@netlify/database` y la migración SQL incluida permiten que Netlify aprovisione la base de datos y cree la tabla automáticamente. Si no se crea, comprueba Data & Storage > Database y la disponibilidad de Netlify Database en tu plan. Está disponible en planes basados en créditos; el uso puede generar consumo de créditos. La app no necesita que agregues claves de conexión manualmente cuando se usa la base nativa.
-5. Abre el enlace de producción antes de compartirlo. Agrega los nombres (uno por línea) y crea una contraseña de administración de al menos ocho caracteres. Conserva esa contraseña: no existe recuperación automática.
-6. Comparte el mismo enlace de producción con todos. No mezcles el enlace de preview con producción: Netlify Database puede aislar sus datos.
+Esta versión elimina Netlify Database y sus migraciones, que provocaban el error `createSiteDatabase: 403 database feature not available for this account`.
 
-**No uses únicamente Netlify Drop para publicar la carpeta `public`**: eso no incluye la función ni la migración. Recomendamos el despliegue conectado a Git para que Netlify procese el proyecto completo.
+1. Descomprime el ZIP. En tu repositorio existente, elimina **la carpeta `netlify/database/` completa** y cualquier `package-lock.json` antiguo que todavía corresponda a la versión 1 (puedes regenerarlo con `npm install`). Copia todo el contenido de `ruleta-intercambio-v2/` en la raíz del repositorio, reemplazando los archivos existentes. Comprueba que `package.json` solo declare `@netlify/blobs` como dependencia y que `lib/blob-repo.mjs` exista.
+2. Haz commit y push a la rama que Netlify ya tiene conectada (por ejemplo, `master`). Si usas GitHub web, puedes borrar la migración SQL desde su página y subir los nuevos archivos con Add file > Upload files. No hace falta crear otro repositorio ni otro proyecto.
+3. En Netlify, abre Deploys y ejecuta el nuevo despliegue, preferiblemente con Clear cache and deploy site. `netlify.toml` define publicación `public`, funciones `netlify/functions` y Node 22; no requiere un comando de build.
+4. Netlify Blobs se configura automáticamente en las Functions. No necesita una conexión PostgreSQL, claves manuales ni migraciones. Debe estar disponible en tu cuenta; consulta sus límites de uso. No se ha podido comprobar tu cuenta desde aquí.
+5. Abre el enlace de producción antes de compartirlo. Agrega los nombres y crea una contraseña de administración de al menos ocho caracteres. Conserva la contraseña: no existe recuperación automática. Esta versión utiliza un almacén nuevo; no importa datos de la versión 1.
+6. Comparte el mismo enlace de producción. No uses un deploy preview para hacer pruebas de escritura: los almacenes de sitio de Blobs se comparten entre contextos de despliegue del mismo sitio.
 
-Documentación oficial: https://docs.netlify.com/build/data-and-storage/netlify-database/getting-started/ y https://docs.netlify.com/build/data-and-storage/netlify-database/.
+Para un proyecto nuevo, conecta un repositorio que contenga estos archivos desde Add new project > Import an existing project. No uses Netlify Drop con solo `public/`, pues faltaría el servidor.
 
-## Probar localmente sin base de datos
+Documentación oficial: https://docs.netlify.com/build/data-and-storage/netlify-blobs/.
+
+## Probar localmente sin almacenamiento externo
 
 Con Node.js 22 o superior instalado, abre una terminal dentro de la carpeta y ejecuta:
 
@@ -24,7 +26,7 @@ npm test
 npm run demo
 ```
 
-Abre http://localhost:8888 en dos navegadores o en una ventana normal y otra privada. La demo usa el mismo motor de reglas y HTTP que la versión desplegada, pero conserva los datos en memoria del proceso local; al cerrarlo, se pierden. No uses este modo como servidor de producción. Para probar la integración nativa de Netlify, instala dependencias (`npm install`), vincula tu proyecto con Netlify CLI y usa `netlify dev` siguiendo las instrucciones de Netlify Database. La integración desplegada utiliza PostgreSQL, no la memoria de la demo.
+Abre http://localhost:8888 en dos navegadores o en una ventana normal y otra privada. La demo usa el mismo motor de reglas y HTTP que la versión desplegada, pero conserva los datos en memoria del proceso local; al cerrarlo, se pierden. No uses este modo como servidor de producción. Para probar la integración nativa de Netlify, instala dependencias (`npm install`), vincula tu proyecto con Netlify CLI y usa `netlify dev` siguiendo las instrucciones de Netlify Blobs. La integración desplegada utiliza Blobs, no la memoria de la demo.
 
 ## Cómo usarlo
 
@@ -38,15 +40,15 @@ Abre http://localhost:8888 en dos navegadores o en una ventana normal y otra pri
 
 ## Arquitectura y límites
 
-La función almacena la ronda, los nombres, las asignaciones y el hash de contraseña en una fila JSONB. Cada modificación usa un UPDATE condicional por versión (compare-and-swap) atómico en PostgreSQL; si otra petición modifica la fila, se vuelve a leer y validar. El resultado de un giro viene firmado desde el servidor, vinculado a su ronda y navegador, y caduca en 15 minutos. No elimina el nombre hasta la confirmación. Las respuestas no se cachean.
+La función almacena cada nueva versión completa del estado en un objeto inmutable con clave `state/vN`, dentro del almacén `ruleta-intercambio-v2`. Lee con consistencia fuerte y usa escrituras de creación exclusiva (`onlyIfNew`) para que dos peticiones no puedan crear la misma versión. La petición perdedora vuelve a leer y validar. No se sobrescribe un objeto compartido ni se utiliza un puntero mutable. El historial de versiones es interno, crece con las confirmaciones y los reinicios y no se elimina al reiniciar; el reset invalida la ronda anterior y elimina sus asignaciones de la vista activa, no del historial almacenado. No borres claves individuales del almacén: deben ser consecutivas. Para eliminar completamente los datos, detén el uso de la aplicación y elimina el almacén completo desde Netlify. El resultado de un giro viene firmado desde el servidor, vinculado a su ronda y navegador, y caduca en 15 minutos. No elimina el nombre hasta la confirmación. Las respuestas no se cachean.
 
 El proyecto está pensado para un grupo de confianza: las personas seleccionan su nombre sin autenticación individual, y quienes conocen el enlace ven la lista de participantes y los nombres disponibles. El servidor no publica la relación completa de asignaciones; aun así, el progreso puede permitir inferencias, especialmente en grupos pequeños. No garantiza anonimato fuerte ni reparto uniforme entre todas las permutaciones posibles (se permiten reintentos). No hay recuperación del resultado en otro navegador sin su identificador. Si se borra el almacenamiento del navegador, puede requerirse reiniciar el sorteo para recuperar una asignación perdida. Configura el sitio antes de compartirlo; la primera persona que abra la configuración inicial puede crear el intercambio. El reset y la edición requieren contraseña. Para uso no confiable, añade autenticación individual, control de acceso y limitación de intentos.
 
 ## Archivos
 
 - `public/`: interfaz y ruleta animada.
-- `netlify/functions/exchange.mjs`: endpoint de servidor y acceso a PostgreSQL.
-- `netlify/database/migrations/`: esquema de la base de datos.
+- `netlify/functions/exchange.mjs`: endpoint de servidor y acceso a Netlify Blobs.
+- `lib/blob-repo.mjs`: almacenamiento de versiones inmutables y control de concurrencia.
 - `lib/game.mjs`: reglas, validación y firma de giros.
 - `tests/game.test.mjs`: pruebas automáticas.
 - `demo.mjs`: servidor de demostración local.
@@ -54,4 +56,4 @@ El proyecto está pensado para un grupo de confianza: las personas seleccionan s
 
 ## Verificación realizada
 
-Nueve pruebas de lógica y API pasaron localmente (incluyendo concurrencia simulada, privacidad de respuestas, autoasignación, finalización, reset y edición). Se verificó la sintaxis JavaScript. No se ha desplegado en una cuenta Netlify ni validado la conexión real a su PostgreSQL. La ejecución de la prueba de navegador fue bloqueada por la política del entorno de desarrollo; prueba la interfaz en tu navegador con el modo demo o al publicar.
+Doce pruebas locales pasaron (nueve de lógica y API, tres del adaptador Blobs con almacenamiento simulado). Se verificó la sintaxis JavaScript. No se ha desplegado en tu cuenta Netlify ni probado la conexión real con Blobs. La prueba de navegador no se ha completado en este entorno; prueba la interfaz con el modo demo o al publicar. Si la página indica error de almacenamiento, abre los registros de la función `exchange` en Netlify para diagnosticarlo.

@@ -1,6 +1,12 @@
-import { getDatabase } from '@netlify/database';
+import { getStore } from '@netlify/blobs';
 import { createHandler } from '../../lib/game.mjs';
-export default async function handler(req){
- const repo={async read(){const db=getDatabase();const rows=await db.sql`SELECT version, payload FROM exchange_state WHERE id = 1`;if(!rows.length)throw Error('Missing exchange_state row');return rows[0];},async write(version,payload){const db=getDatabase();const rows=await db.sql`UPDATE exchange_state SET version = version + 1, payload = ${JSON.stringify(payload)}::jsonb WHERE id = 1 AND version = ${version} RETURNING version`;return rows.length===1;}};
- return createHandler(repo)(req);
+import { blobRepo } from '../../lib/blob-repo.mjs';
+export default async function handler(req) {
+  try {
+    const store = getStore({name:'ruleta-intercambio-v2',consistency:'strong'});
+    return await createHandler(blobRepo(store))(req);
+  } catch (error) {
+    console.error(error);
+    return new Response(JSON.stringify({error:'No se pudo conectar a Netlify Blobs. Revisa el registro de la funcion.'}),{status:500,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}});
+  }
 }
